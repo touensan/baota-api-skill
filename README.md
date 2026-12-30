@@ -6,13 +6,13 @@
 
 已经有宝塔面板就[直接检查环境](#先看需要什么环境)。只想把 Skill 装到自己的电脑上，可以先[复制安装提示词](#把下面这段提示词发给助手)。
 
-**从零建站，我们首推 [雨云云服务器](https://www.rainyun.com/awa_?s=btapi)。** 能选预装宝塔时，开机后就可以进面板开启 API。注册时填邀请码 **`awa`**。
+**如果还没买服务器，我们极力推荐[雨云](https://www.rainyun.com/awa_?s=btapi)。**
 
-[![注册雨云，邀请码 awa](docs/images/rainyun-offer.png)](https://www.rainyun.com/awa_?s=btapi)
+[![雨云新人优惠，邀请码 awa](docs/images/rainyun-offer.png)](https://www.rainyun.com/awa_?s=btapi)
+
+[前往雨云注册](https://www.rainyun.com/awa_?s=btapi)（推广链接），邀请码 **`awa`**。注册未满 3 个月并绑定微信的用户可按[活动规则](https://www.rainyun.com/docs/platform/reward/agent)领取首月五折券，适用产品和实际折扣以结算页为准。 通过推广链接注册，我们可能获得返佣。
 
 在雨云「云产品 → 云服务器（RCS）」里选 Linux x86_64。搭小型网站可从 **2 核、4 GB 内存、60 GB SSD** 起步，选[普通独立公网 IPv4](https://www.rainyun.com/docs/products/rcs/manual/ip)。预装宝塔后等服务器显示「运行中」，点「管理面板」。[雨云官方图解](https://www.rainyun.com/docs/products/rcs/buy/start) · [新机器没有预装宝塔时怎么装](https://docs.bt.cn/getting-started/quick-installation-of-bt-panel)
-
-注册未满 3 个月并绑定微信的用户可按[雨云活动规则](https://www.rainyun.com/docs/platform/reward/agent)领取新人首月五折券。适用产品和实际折扣以结算页为准。上方为推广链接，我们可能获得返佣。
 
 ## 先看需要什么环境
 
