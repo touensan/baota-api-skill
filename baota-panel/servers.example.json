@@ -1,0 +1,10 @@
+{
+  "default": "demo",
+  "servers": {
+    "demo": {
+      "panel_url": "https://panel.example.com:8888",
+      "api_key_file": "demo.key",
+      "aliases": ["example"]
+    }
+  }
+}

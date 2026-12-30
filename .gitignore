@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+.env*
+servers.json*
+secrets/
+*.key
+*.pem
+*.password
+*.log
+*.zip
+.DS_Store

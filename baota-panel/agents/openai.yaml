@@ -1,0 +1,4 @@
+interface:
+  display_name: "宝塔面板 API"
+  short_description: "检查宝塔面板、管理 Rust 站点、安装 RustIDC"
+  default_prompt: "用 $baota-panel 先检查目标面板及授权 IP，确认安装范围后再执行。"
