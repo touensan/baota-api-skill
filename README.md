@@ -1,5 +1,7 @@
 # 宝塔 API Skill
 
+**[夸克网盘离线下载](https://pan.quark.cn/s/34c37a280866)**　下载源码 ZIP 后解压，保留完整目录结构。 文件夹内附版本和 SHA-256 校验值。
+
 用 **Codex 或 Claude Code** 操作自己的宝塔面板。可以只检查面板，也能全自动安装 [Rust 站点管理器](https://github.com/touensan/baiyun-bt-rustsite) 或直接搭好 [RustIDC](https://github.com/touensan/RustIDC) 网站。管理器只安装一次。每个应用独立下载，支持无域名服务和需要数据库、HTTPS 的网站。
 
 ## 先准备一台服务器
