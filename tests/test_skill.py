@@ -25,7 +25,8 @@ class TestSkill(unittest.TestCase):
         self.file = self.base / "plugin.zip"
         self.file.write_bytes(b"fixture")
         self.opts = SimpleNamespace(target="rustidc", apply=True, accept_https=True,
-                                    domain="idc.example.com", email="me@example.com", zip=self.file, upgrade_2_6=False)
+                                    domain="idc.example.com", email="me@example.com", zip=self.file, upgrade_manager=False, project=None, app_zip=self.file,
+                                    app_sha256=hashlib.sha256(self.file.read_bytes()).hexdigest(), allow_build=False)
         self.panel = Mock()
         self.panel.url.hostname = "panel.example.com"
         self.panel.system.return_value = {"version": "13.0.0"}
@@ -110,7 +111,7 @@ class TestSkill(unittest.TestCase):
             deploy.deploy(self.panel, self.opts)
         self.opts.accept_https = True
         with patch.object(deploy, "plugin_version", return_value=deploy.VERSION), patch.object(
-            rustsite, "call", return_value=dict(rustidcVersion="0.1.0", sites=[dict(domain=self.opts.domain)])) as run:
+            rustsite, "call", return_value=dict(managerVersion=deploy.VERSION, appSchemas=[1], sites=[dict(domain=self.opts.domain)])) as run:
             with self.assertRaises(bt.Error):
                 deploy.deploy(self.panel, self.opts)
             self.assertEqual(run.call_count, 1)
@@ -119,23 +120,67 @@ class TestSkill(unittest.TestCase):
         self.panel.call.side_effect = [[], [], dict(name="rustsite", versions=deploy.VERSION,
             tmp_path=deploy.PANEL+"/temp/rustsite", old_version="0"), [], dict(status=True),
             [dict(filename="rustsite")], dict(data=json.dumps(dict(name="rustsite", versions=deploy.VERSION)))]
-        site = dict(domain=self.opts.domain, revision="rev", kind="website", rustidc=True)
-        view = dict(rustidcVersion="0.1.0", sites=[])
-        with patch.object(deploy, "SHA256", hashlib.sha256(self.file.read_bytes()).hexdigest()), \
+        app = dict(id="rustidc", schema=1, access="website", mysql=True,
+                   fields=[dict(env=k, firstBoot=True) for k in ("RUSTIDC_ADMIN_EMAIL", "RUSTIDC_ADMIN_PASSWORD")])
+        site = dict(domain=self.opts.domain, revision="rev", kind="website", app=app, version="0.1.0")
+        view = dict(managerVersion=deploy.VERSION, appSchemas=[1], sites=[])
+        preview = dict(app=app, cargo=False, version="0.1.0", mysql="8.4.13", fingerprint=self.opts.app_sha256)
+        with patch.object(deploy, "package", return_value=b"manager"), \
              patch.object(deploy, "password_for", return_value="hidden-fixture"), patch.object(
-             rustsite, "call", side_effect=[view, dict(mysql="8.4.13"), site, bt.Error("pending")]) as run:
+             rustsite, "upload", return_value={"ticket":"t", "size":7}), patch.object(
+             rustsite, "call", side_effect=[view, preview, site, bt.Error("pending")]) as run:
             with self.assertRaisesRegex(bt.Error, "pending"):
                 deploy.deploy(self.panel, self.opts)
             self.assertEqual([x.args[1]["op"] for x in run.call_args_list],
-                             ["overview", "rustidcCheck", "rustidcInstall", "rustidcHttps"])
+                             ["overview", "appInspect", "appInstall", "appHttps"])
         self.opts.target = "https"
         view["sites"] = [site]
         with patch.object(deploy, "plugin_version", return_value=deploy.VERSION), \
              patch.object(deploy, "public_check") as check, patch.object(rustsite, "call",
              side_effect=[view, dict(https=True, domain=self.opts.domain), dict(healthy=True)]) as run:
             deploy.deploy(self.panel, self.opts)
-            self.assertEqual([x.args[1]["op"] for x in run.call_args_list], ["overview", "rustidcHttps", "probe"])
-            check.assert_called_once_with(self.opts.domain)
+            self.assertEqual([x.args[1]["op"] for x in run.call_args_list], ["overview", "appHttps", "probe"])
+            check.assert_called_once_with(self.opts.domain, "0.1.0")
+
+    def test_manager_version_is_independent(self):
+        for version in ("3.0.0", "3.10.0", "4.0.0"):
+            deploy.install_plugin(self.panel, version, self.file, True)
+        with patch.object(deploy, "plugin_version", return_value="2.7.0"):
+            for self.opts.upgrade_manager in (False, True):
+                with self.assertRaises(bt.Error):
+                    deploy.deploy(self.panel, self.opts)
+        self.panel.call.assert_not_called()
+
+    def test_newer_manager_and_internal_application(self):
+        self.opts.target = "app"
+        self.opts.domain = self.opts.email = self.opts.inputs_file = None
+        self.opts.project = "pulse"
+        self.opts.accept_https = False
+        view = dict(managerVersion="4.0.0", appSchemas=[1, 2], sites=[])
+        app = dict(id="pulse", schema=1, access="internal", fields=[])
+        preview = dict(app=app, version="1.5.0", fingerprint=self.opts.app_sha256, cargo=False)
+        site = dict(domain="pulse", app=app, version="1.5.0", port=12345, kind="project")
+        with patch.object(deploy, "plugin_version", return_value="4.0.0"), \
+             patch.object(rustsite, "upload", return_value={"ticket":"t", "size":7}), \
+             patch.object(rustsite, "call", side_effect=[view, preview, site, {"healthy":True}]) as run:
+            deploy.deploy(self.panel, self.opts)
+            self.assertEqual([x.args[1]["op"] for x in run.call_args_list],
+                             ["overview", "appInspect", "appInstall", "probe"])
+            self.assertNotIn("database", run.call_args_list[2].args[1])
+        self.panel.call.assert_not_called()
+
+    def test_reject_swapped_apps_and_bad_release_metadata(self):
+        self.opts.app_sha256 = "0" * 64
+        with self.assertRaises(bt.Error):
+            deploy.application_package(self.opts)
+        self.opts.app_zip = self.opts.app_sha256 = None
+        with patch("http.client.HTTPSConnection") as conn:
+            reply = conn.return_value.getresponse.return_value
+            reply.status = 200
+            reply.read.return_value = b'{"tag_name":"v3.0.0","assets":[{"name":"rustsite.zip"}]}'
+            with self.assertRaises(bt.Error):
+                deploy.application_package(self.opts)
+        self.panel.call.assert_not_called()
 
     def test_public_readiness_must_be_real(self):
         reply = Mock(status=200)
@@ -144,7 +189,7 @@ class TestSkill(unittest.TestCase):
             for lab, ok in [(True, True), (False, False)]:
                 reply.read.return_value = json.dumps(dict(lab=lab, ok=ok, version="0.1.0")).encode()
                 with self.assertRaises(bt.Error):
-                    deploy.public_check(self.opts.domain)
+                    deploy.public_check(self.opts.domain, "0.1.0")
 
 
 if __name__ == "__main__":

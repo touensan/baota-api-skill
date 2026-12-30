@@ -7,16 +7,50 @@ import os
 from pathlib import Path
 import re
 import secrets
+import tempfile
+import time
 from urllib.parse import urljoin, urlsplit
 
 import bt_api as bt
 import rustsite
 
-VERSION = "2.7.0"
+VERSION = "3.0.0"
 RELEASE = f"https://github.com/touensan/baiyun-bt-rustsite/releases/download/v{VERSION}/rustsite.zip"
-SHA256 = "6b7b0a829f3c8441995ebcc72fbf948756a8cc606933fdea113863d51a38cc27"
+SHA256 = "116ceb6e9e12cfd93fbe15cf1136b4e2a2c6dae16483d0d6be93836d003acfe6"
+OFFLINE_SITE = "357ca035009cfc11ebec3af21e12fac97ccef372f2eaa9ea75a9e9ccfe5a21ef"
 PANEL = "/www/server/panel"
 LIMIT = 16 * 1024**2
+
+
+def version_key(value):
+    bt.require(isinstance(value, str) and re.fullmatch(r"[0-9]{1,9}(\.[0-9]{1,9}){2}", value), "无法确认管理器版本。")
+    return tuple(map(int, value.split(".")))
+
+
+def download(url, limit):
+    for _ in range(5):
+        u = bt.parse_origin("https://" + urlsplit(url).netloc)
+        bt.require(urlsplit(url).scheme == "https" and u.hostname in {
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        } and u.port in (None, 443), "下载地址异常。")
+        conn = http.client.HTTPSConnection(u.hostname, timeout=90)
+        try:
+            path = urlsplit(url)
+            conn.request("GET", path.path + ("?" + path.query if path.query else ""),
+                         headers={"User-Agent": "baota-panel-skill"})
+            res = conn.getresponse()
+            if res.status in (301, 302, 303, 307, 308):
+                url = urljoin(url, res.getheader("Location"))
+                continue
+            bt.require(res.status == 200, "无法下载文件，请检查发布页或使用已验证的本地 ZIP。")
+            data = res.read(limit + 1)
+            break
+        finally:
+            conn.close()
+    else:
+        raise bt.Error("下载跳转过多，已停止。")
+    bt.require(len(data) <= limit, "文件过大。")
+    return data
 
 
 def package(file=None):
@@ -24,28 +58,7 @@ def package(file=None):
         bt.require(file.is_file() and not file.is_symlink() and file.stat().st_size <= LIMIT, "请选择官方插件 ZIP。")
         data = file.read_bytes()
     else:
-        url = RELEASE
-        for _ in range(5):
-            u = bt.parse_origin("https://" + urlsplit(url).netloc)
-            bt.require(urlsplit(url).scheme == "https" and u.hostname in {
-                "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
-            } and u.port in (None, 443), "下载地址异常。")
-            conn = http.client.HTTPSConnection(u.hostname, timeout=90)
-            try:
-                path = urlsplit(url)
-                conn.request("GET", path.path + ("?" + path.query if path.query else ""),
-                             headers={"User-Agent": "baota-panel-skill"})
-                res = conn.getresponse()
-                if res.status in (301, 302, 303, 307, 308):
-                    url = urljoin(url, res.getheader("Location"))
-                    continue
-                bt.require(res.status == 200, "无法下载插件。可以从发布页下载后用 --zip 指定。")
-                data = res.read(LIMIT + 1)
-                break
-            finally:
-                conn.close()
-        else:
-            raise bt.Error("下载跳转过多，已停止。")
+        data = download(RELEASE, LIMIT)
     bt.require(hashlib.sha256(data).hexdigest() == SHA256, "安装包 SHA-256 不匹配，未上传。")
     return data
 
@@ -68,10 +81,10 @@ def plugin_version(panel):
 
 
 def install_plugin(panel, installed, file, upgrade):
-    if installed == VERSION:
+    if installed and version_key(installed) >= version_key(VERSION):
         return
-    bt.require(not installed or (installed == "2.6.0" and upgrade),
-               "保留已安装的插件。仅确认备份及同意从 2.6.0 升级后才使用 --upgrade-2-6。")
+    bt.require(not installed or (installed in ("2.6.0", "2.7.0") and upgrade),
+               "保留已安装的插件。仅在备份并明确授权后单独运行 manager --upgrade-manager。")
     data = package(file)
     # BT uses a single shared staging area and clears it on every plugin import.
     if exists(panel, PANEL, "temp"):
@@ -113,7 +126,7 @@ def password_for(domain):
     return password
 
 
-def public_check(domain):
+def public_check(domain, version):
     for path in ("/health/ready", "/", "/console/"):
         conn = http.client.HTTPSConnection(domain, timeout=15)
         try:
@@ -124,9 +137,84 @@ def public_check(domain):
                 body = response.read(2048)
                 state = json.loads(body)
                 bt.require(isinstance(state, dict) and state.get("ok") is True and state.get("lab") is False
-                           and state.get("version") == "0.1.0", "未确认 RustIDC 就绪接口，请检查域名指向。")
+                           and state.get("version") == version, "未确认 RustIDC 就绪接口，请检查域名指向。")
         finally:
             conn.close()
+
+
+def application_package(args):
+    """Pin publisher, asset naming and SHA. No manager file can substitute for an app."""
+    file, checksum = args.app_zip, args.app_sha256
+    if file:
+        bt.require(file.is_file() and not file.is_symlink() and 0 < file.stat().st_size <= 256 * 1024**2,
+                   "请选择独立应用 ZIP。")
+        if args.target == "rustidc" and not checksum:
+            checksum = OFFLINE_SITE
+        bt.require(checksum and re.fullmatch("[a-f0-9]{64}", checksum), "请用 --app-sha256 提供开发者公布的 SHA-256。")
+        data = file.read_bytes()
+    else:
+        bt.require(args.target == "rustidc" and not checksum, "请指定独立应用包和校验值。")
+        conn = http.client.HTTPSConnection("api.github.com", timeout=25)
+        try:
+            conn.request("GET", "/repos/touensan/RustIDC/releases/latest", headers={"User-Agent": "baota-panel-skill"})
+            response = conn.getresponse()
+            bt.require(response.status == 200, "未能读取 RustIDC 最新发布，请单独下载应用 ZIP 后指定 --app-zip 和 --app-sha256。")
+            release = json.loads(response.read(1024**2))
+        finally:
+            conn.close()
+        tag = release["tag_name"]
+        bt.require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag), "无法确认 RustIDC 发布版本。")
+        filename = f"rustidc-{tag[1:]}-rustsite-linux-x86_64.zip"
+        items = [asset for asset in release["assets"] if asset["name"] == filename]
+        bt.require(len(items) == 1 and re.fullmatch("sha256:[a-f0-9]{64}", items[0].get("digest") or ""),
+                   "当前发布缺少独立快捷安装包或摘要，未退回旧版本。")
+        checksum = items[0]["digest"][7:]
+        data = download(f"https://github.com/touensan/RustIDC/releases/download/{tag}/{filename}", 256 * 1024**2)
+    bt.require(checksum != SHA256 and hashlib.sha256(data).hexdigest() == checksum,
+               "应用包类型或 SHA-256 不匹配，请重新下载独立应用包。")
+    return data
+
+
+def install_app(panel, args, domain, web, data):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "application.zip"
+        path.write_bytes(data)
+        ticket = rustsite.upload(panel, path)
+    info = rustsite.call(panel, dict(ticket, op="appInspect"))
+    app = info["app"]
+    bt.require(app.get("schema") == 1 and app["access"] in ("both", "website" if web else "internal"),
+               "应用规范或访问方式不兼容。")
+    if info["cargo"]:
+        bt.require(args.allow_build and info["builder"], "源码需要已配置的构建机和 --allow-build 授权。")
+    else:
+        bt.require(info["fingerprint"] == hashlib.sha256(data).hexdigest(), "上传后的应用摘要不一致。")
+    if args.target == "rustidc":
+        bt.require(app["id"] == "rustidc" and not info["cargo"] and app.get("mysql")
+                   and {f["env"] for f in app["fields"] if f.get("firstBoot")} ==
+                   {"RUSTIDC_ADMIN_EMAIL", "RUSTIDC_ADMIN_PASSWORD"}, "未确认 RustIDC 安装清单，未启动。")
+        print("已验证 RustIDC", info["version"], "· MySQL", info["mysql"])
+        values = {"RUSTIDC_ADMIN_EMAIL": args.email, "RUSTIDC_ADMIN_PASSWORD": password_for(domain)}
+    else:
+        values = json.loads(bt.private_value(args.inputs_file)) if args.inputs_file else {}
+        bt.require(isinstance(values, dict) and set(values) == {s["env"] for s in app["fields"]},
+                   "请核对清单字段，使用 --inputs-file 指定私有 JSON 文件。")
+        bt.require(not app.get("mysql") or args.create_database, "应用需要建库授权，请核对后使用 --create-database。")
+    params = dict(ticket, op="appInstall", domain=domain, kind="website" if web else "project",
+                  fingerprint=info["fingerprint"], consent=True, inputs=values, allowBuild=args.allow_build)
+    if app.get("mysql"):
+        params["database"] = {"mode": "auto"}
+    record = rustsite.call(panel, params)
+    if "build" in record:
+        job = record["build"]
+        while not job["done"]:
+            time.sleep(5)
+            job = rustsite.call(panel, dict(op="buildStatus", id=job["id"]))
+        bt.require(job["success"] and "installed" in job, "编译或启动未确认，请在管理器中检查编译任务。")
+        record = job["installed"]
+    bt.require(record["domain"] == domain and record["kind"] == params["kind"]
+               and record["app"]["id"] == app["id"] and record["version"] == info["version"],
+               "导入结果不一致，请检查应用和实际运行版本。")
+    return record
 
 
 def deploy(panel, args):
@@ -135,55 +223,78 @@ def deploy(panel, args):
     version = plugin_version(panel)
     print("宝塔", sysinfo["version"], "· Rust 站点管理", version or "未安装")
     site = args.target != "manager"
+    web = not args.project
+    bt.require(args.target == "manager" or not args.upgrade_manager, "升级管理器需单独执行 manager，安装应用不会替换它。")
     if site:
-        bt.require(args.domain and (args.target == "https" or args.email), "请提供网站域名和管理员邮箱。")
-        domain = args.domain.lower()
-        validate_site(domain, args.email)
-        bt.require(domain != panel.url.hostname, "网站不能与宝塔面板使用相同域名。请选空闲子域名。")
+        bt.require(bool(args.domain) != bool(args.project) and (web or args.target == "app"),
+                   "请选择 --domain 网站域名或 --project 内部服务名。")
+        domain = args.domain.lower() if web else args.project
+        if web:
+            bt.require(args.target != "rustidc" or args.email, "请提供管理员邮箱。")
+            validate_site(domain, args.email)
+            bt.require(domain != panel.url.hostname, "网站不能与宝塔面板使用相同域名。请选空闲子域名。")
+        else:
+            bt.require(re.fullmatch(r"[a-zA-Z0-9一-鿿][a-zA-Z0-9_一-鿿.-]{0,47}", domain)
+                       and ".." not in domain and not domain.endswith("."), "请检查内部服务名。")
     if not args.apply:
         print("只读检查完成，未写入。")
         return
-    if site:
+    if site and web:
         bt.require(args.accept_https, "签发证书需要域名授权和 --accept-https。")
     if args.target == "https":
-        bt.require(version == VERSION, "请先检查已安装的管理器，重试证书不会修改插件。")
-    else:
-        install_plugin(panel, version, args.zip, args.upgrade_2_6)
+        bt.require(version and version_key(version) >= version_key(VERSION), "请先检查管理器。重试证书不会修改插件。")
+    installing = args.target in ("rustidc", "app")
+    if version and site:
+        bt.require(version_key(version) >= version_key(VERSION), "现有管理器过旧。请备份后单独升级，未覆盖现有插件。")
+    # Verify a requested package before changing a fresh panel. Don't replace a present manager.
+    data = application_package(args) if installing and not version else None
+    if args.target != "https":
+        install_plugin(panel, version, args.zip, args.upgrade_manager)
+    active = VERSION if not version or version_key(version) < version_key(VERSION) else version
     overview = rustsite.call(panel, {"op": "overview"})
-    bt.require(overview.get("rustidcVersion") == "0.1.0", "面板暂未加载新版本，请刷新后核对。")
-    print("管理器", VERSION, "已就绪。")
+    bt.require(overview.get("managerVersion") == active, "管理器版本尚未确认，请刷新面板并检查。")
+    print("管理器", active, "已就绪。")
     if not site:
         return
+    bt.require(1 in overview.get("appSchemas", []), "此管理器不支持应用规范 1，未更换管理器。")
     matches = [s for s in overview["sites"] if s["domain"] == domain]
     if args.target == "https":
-        bt.require(len(matches) == 1 and matches[0].get("rustidc") and matches[0]["kind"] == "website",
-                   "未找到本工具创建的站点，未改动证书。")
+        bt.require(len(matches) == 1 and matches[0].get("app") and matches[0]["kind"] == "website",
+                   "未找到快捷安装的网站，未改动证书。")
         record = matches[0]
     else:
         bt.require(not matches, "已有同名项目，未覆盖。若仅证书未完成，请使用 https 命令。")
-        env = rustsite.call(panel, {"op": "rustidcCheck"})
-        print("环境检查通过，MySQL", env["mysql"])
-        record = rustsite.call(panel, dict(op="rustidcInstall", domain=domain, consent=True,
-                                          email=args.email, adminPassword=password_for(domain)))
-        bt.require(record["domain"] == domain, "站点域名不一致，已停止。")
-    print("网站已创建。证书失败可用 https 命令单独重试，请勿重装。", flush=True)
-    ssl = rustsite.call(panel, dict(op="rustidcHttps", domain=domain, confirm=domain,
-                                    revision=record["revision"], consent=True))
-    bt.require(ssl.get("https") is True and ssl.get("domain") == domain, "未确认 HTTPS。")
-    health = rustsite.call(panel, dict(op="probe", domain=domain, kind="website"))
+        record = install_app(panel, args, domain, web, data or application_package(args))
+    if web:
+        print("网站已创建。证书失败可用 https 命令单独重试，请勿重装。", flush=True)
+        ssl = rustsite.call(panel, dict(op="appHttps", domain=domain, confirm=domain,
+                                       revision=record["revision"], consent=True))
+        bt.require(ssl.get("https") is True and ssl.get("domain") == domain, "未确认 HTTPS。")
+    health = rustsite.call(panel, dict(op="probe", domain=domain, kind=record["kind"]))
     bt.require(health.get("healthy") is True, "程序未就绪，请在管理器中检查运行概况。")
-    public_check(domain)
-    print(f"HTTPS 验证通过。官网 https://{domain}/  运营后台 https://{domain}/console/#/admin")
+    if not web:
+        print("内部服务已通过运行检查。", domain, "端口", record.get("port") or "无需端口")
+    elif record["app"]["id"] == "rustidc":
+        public_check(domain, record["version"])
+        print(f"HTTPS 验证通过。官网 https://{domain}/  运营后台 https://{domain}/console/#/admin")
+    else:
+        print(f"已启用 HTTPS，程序运行检查通过。https://{domain}/")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("manager", "rustidc", "https"))
+    parser.add_argument("target", choices=("manager", "rustidc", "app", "https"))
     parser.add_argument("--server")
     parser.add_argument("--domain")
+    parser.add_argument("--project")
     parser.add_argument("--email")
-    parser.add_argument("--zip", type=Path)
-    parser.add_argument("--upgrade-2-6", action="store_true")
+    parser.add_argument("--zip", type=Path, help="仅指定管理器 ZIP")
+    parser.add_argument("--app-zip", type=Path)
+    parser.add_argument("--app-sha256")
+    parser.add_argument("--inputs-file", type=Path)
+    parser.add_argument("--create-database", action="store_true")
+    parser.add_argument("--allow-build", action="store_true")
+    parser.add_argument("--upgrade-manager", action="store_true")
     parser.add_argument("--accept-https", action="store_true")
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()

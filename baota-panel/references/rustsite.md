@@ -1,4 +1,4 @@
-# 宝塔 Rust 站点管理 2.7 调用参考
+# 宝塔 Rust 站点管理 3.0 调用参考
 
 在 [技能主文件](../SKILL.md) 所在目录操作。下面示例使用 Bash。已有多个面板时把服务器别名加在 rustsite.py 后。
 
@@ -9,7 +9,18 @@ echo '{"op":"discover"}' | "${rustsite_api[@]}"
 echo '{"op":"probe","domain":"order-api","kind":"project"}' | "${rustsite_api[@]}"
 ```
 
-新站请用 deploy.py。它顺序调用 rustidcCheck、rustidcInstall 和 rustidcHttps，使用经验证的内置包。普通读操作可直接用 JSON 标准输入。写操作和 inspect 必须在获得授权后附加 --apply，所有 options 自动作为文件提交。上传时使用 --apply --upload /path/to/release.zip --ticket-file /private/ticket.json。再次使用 --ticket-file 传给 inspect 或 create 时，助手会自动补齐上传凭据。用完清理这份临时文件。
+### 快捷安装应用
+
+优先按[技能主文件](../SKILL.md)使用 `deploy.py`。新面板获准后只导入一次管理器。已装管理器先查 `overview.managerVersion` 与 `appSchemas`，兼容就复用，安装应用不得更换插件。`appCatalog` 返回开源项目和发布入口。新项目可直接导入，无需预先上架。
+
+`rustsite.py` 从标准输入接收 JSON，`options` 自动作为文件提交。写入、上传和检查应用包前先核对授权，附加 `--apply`。上传可用 `--apply --upload /path/to/app.zip --ticket-file /private/ticket.json`。在 `appInspect`、`appInstall`、`appUpdate` 或普通操作 `inspect`、`create` 中使用同一个 `--ticket-file` 补齐上传凭据。用完清理这份临时文件。
+
+1. 先 `appInspect` 核对应用 ID、发行版本、最低管理器版本、用途、指纹与输入项。普通成品 ZIP 要核对发布者 SHA-256。源码需先审查文件，单独授权发送至隔离构建机。
+2. `appInstall` 复用凭据，带上 `fingerprint`、`consent=true`、`kind` 和 `domain`。内部项目用 `project` 与项目名。网站用 `website` 与空闲域名。只传清单要求的 `inputs` 和 `database`。敏感内容只从私有文件输入。源码构建按 `buildStatus` 检查结果。
+3. 网站在证书授权后调用 `appHttps`，附加 `domain`、`confirm` 等于域名、`revision` 与 `consent=true`。只需重试 HTTPS 时使用 `deploy.py https`，不要重建站点。用 `probe` 核对状态。
+4. 更新先确认有备份和授权，用 `appUpdate` 指定同一应用更高版本、最新 `revision`、原项目、来源和指纹。不传初始化表单或数据库。更新失败先核实现场，代码回退不恢复数据库。
+
+[完整接口](https://github.com/touensan/baiyun-bt-rustsite/blob/main/API.md#快捷安装接口) · [应用规范 1](https://github.com/touensan/baiyun-bt-rustsite/blob/main/QUICKSTART.md)
 
 ### 2.5 / 2.6 新增与变更操作（自动发现接管、完整 SSL 证书、全域名可删与已接管服务绑域）
 

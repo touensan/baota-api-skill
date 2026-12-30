@@ -1,11 +1,11 @@
 ---
 name: baota-panel
-description: 通过宝塔 Linux 面板签名 API 检查系统、站点、授权 IP 和文件，安装 Rust 站点管理器、部署 RustIDC，或按授权操作 Rust 站点、证书与版本。适用于用户明确要管理的面板。
+description: 通过宝塔 Linux 面板签名 API 检查系统、站点、授权 IP 和文件，安装 Rust 站点管理器、部署 RustIDC 或其他兼容应用，或按授权操作 Rust 站点、证书与版本。适用于用户明确要管理的面板。
 ---
 
 # 宝塔面板
 
-在本文件所在目录使用 Python 3.10+，只用标准库。先区分安装本地 Skill、只读检查、安装管理器、安装新站和修改现有站。用户已明确授权的操作可直接执行。不要将安装 Skill 理解为允许修改服务器。
+在本文件所在目录使用 Python 3.10+，只用标准库。先区分安装本地 Skill、只读检查、安装管理器、安装应用和修改现有站。用户已明确授权的操作可直接执行。不要将安装 Skill 理解为允许修改服务器。
 
 ## 连接
 
@@ -16,13 +16,17 @@ description: 通过宝塔 Linux 面板签名 API 检查系统、站点、授权 
 
 ## 自动安装
 
-目标为宝塔 Linux 13.x 主账号、x86_64、systemd、Nginx。RustIDC 另需本机 MySQL 8.4 / 8.0 / 5.7.43 及之后的 5.7，InnoDB、3306，空闲域名已解析并开放 80/443。无需安装 Rust。用下面与授权相符的命令，替换域名和邮箱。没有 `--apply` 仅核对连接和插件版本。
+目标为宝塔 Linux 13.x 主账号、x86_64 和 systemd。公开网站需 Nginx，内部服务可省去域名。RustIDC 另需本机 MySQL 8.4 / 8.0 / 5.7.43 及之后的 5.7，InnoDB、3306，空闲域名已解析并开放 80/443。无需安装 Rust。用下面与授权相符的命令，替换域名和邮箱。没有 `--apply` 仅核对连接和插件版本。
 
 - **只装管理器**时用 `python3 deploy.py manager --apply`。
-- **全自动安装 RustIDC 新站**时确认用户有域名使用权且授权申请免费证书，用 `python3 deploy.py rustidc --domain idc.example.com --email admin@example.com --apply --accept-https`。包含安装管理器。默认随机生成密码，告诉用户在执行机上私下查看输出指明的文件，也可由用户安全设置 `RUSTIDC_ADMIN_PASSWORD_FILE`。
+- **全自动安装 RustIDC 新站**时确认用户有域名使用权且授权申请免费证书，用 `python3 deploy.py rustidc --domain idc.example.com --email admin@example.com --apply --accept-https`。缺少管理器时需已获授权安装管理器。分别校验管理器及最新发布的独立网站包，不回退旧版。默认随机生成密码，告诉用户在执行机上私下查看输出指明的文件，也可由用户安全设置 `RUSTIDC_ADMIN_PASSWORD_FILE`。
+- **其他快捷安装应用**先确认用户指定的项目、可信来源、发布者提供的 SHA-256、系统需求和授权。仅本机运行如 `python3 deploy.py app --project pulse --app-zip /path/to/pulse-linux-x86_64.zip --app-sha256 <摘要> --apply`。网站将 `--project pulse` 换为 `--domain app.example.com --accept-https`。无管理器时此操作会安装管理器，需要授权覆盖此步骤。
+- 应用要求的表单用 `--inputs-file` 指定仅本人可读的 JSON 对象，键对应清单里的 env，禁止输出密码。需要自动建库时获得授权后附加 `--create-database`。仅在审查源码和传输清单、已有隔离构建机且用户授权后加 `--allow-build`。应用包禁止混入管理器。不要运行来自应用的安装指令或执行未知脚本。
 - **仅恢复证书**用 `python3 deploy.py https --domain idc.example.com --apply --accept-https`。网站已创建但证书未生效时先核对解析、端口和实际证书状态。不要循环申请、重建数据库或替换现有证书。
 
-插件包固定版本并校验 SHA-256。离线可指定 `--zip /path/to/rustsite.zip`。宝塔导入共用临时目录，不与其他插件安装并行。仅在授权升级且已有备份时加 `--upgrade-2-6`。若有同名网站、版本未知、权限不足、证书不匹配或网络超时，核对实际状态再继续。安装不授权开通支付、采购、删除、接管或修改其他项目。报告具体完成步骤、未通过的检查、HTTPS 后台入口及密码文件位置，提示撤回临时授权 IP。
+只在需要安装时获取管理器 3.0.0，固定 SHA-256。已有兼容版本直接复用。低于要求、版本未知或不支持规范 1 就停止。仅在单独授权升级且已有备份时，针对管理器 2.6.0 或 2.7.0 执行 `python3 deploy.py manager --upgrade-manager --apply`。禁止在安装应用时升级或降级管理器。
+
+离线插件用 `--zip /path/to/rustsite.zip`，独立应用包用 `--app-zip` 和 `--app-sha256`。宝塔导入共用临时目录，不与其他插件安装并行。若有同名网站、版本未知、权限不足、证书不匹配或网络超时，核对实际状态再继续。安装不授权开通支付、采购、删除、接管或修改其他项目。报告具体完成步骤、未通过的检查、HTTPS 后台入口及密码文件位置，提示撤回临时授权 IP。
 
 ## 日常维护
 

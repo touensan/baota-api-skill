@@ -8,7 +8,7 @@ import bt_api as bt
 
 ROUTE = "/plugin?action=a&name=rustsite&s=manage"
 READS = {"overview", "buildStatus", "browse", "discover", "web", "sslCerts", "sslGet",
-         "logs", "probe", "serviceSettings", "rustidcCheck"}
+         "logs", "probe", "serviceSettings", "appCatalog"}
 
 
 def call(panel, options, chunk=None):
@@ -21,10 +21,14 @@ def call(panel, options, chunk=None):
     if not isinstance(obj, dict) or obj.get("status") is not True:
         if isinstance(obj, dict) and "IP校验失败" in str(obj.get("msg")):
             bt.response_error(obj)
-        if options["op"] in {"rustidcCheck", "rustidcInstall", "rustidcHttps"} and isinstance(obj, dict):
+        if options["op"] in {"appCatalog", "appInspect", "appInstall", "appUpdate", "appHttps"} and isinstance(obj, dict):
+            sensitive = [getattr(panel, "_key", ""), options.get("ticket", "")]
+            for group in ("inputs", "database"):
+                if isinstance(options.get(group), dict):
+                    sensitive.extend(options[group].values())
             msg = str(obj.get("msg", ""))
             if (msg and len(msg) <= 240 and not re.search(r"[<>\r\n]|://[^ ]+@", msg)
-                    and not any(v and v in msg for v in (getattr(panel, "_key", ""), options.get("adminPassword", "")))):
+                    and not any(isinstance(v, str) and v and v in msg for v in sensitive)):
                 raise bt.Error("管理器返回（仅作诊断） " + msg)
         raise bt.Error("Rust 站点管理请求未确认，请核对插件版本、API 权限与站点状态。")
     return obj["data"]
@@ -75,7 +79,7 @@ def main():
     bt.require(isinstance(opts, dict) and isinstance(opts.get("op"), str), "请提供包含 op 的 JSON 对象。")
     bt.require(opts["op"] in READS or args.apply, "写入或上传需明确授权后加 --apply。")
     if args.ticket_file:
-        bt.require(opts["op"] in {"inspect", "create", "publish"} and not {"ticket", "size"}.intersection(opts),
+        bt.require(opts["op"] in {"inspect", "create", "publish", "appInspect", "appInstall", "appUpdate"} and not {"ticket", "size"}.intersection(opts),
                    "上传凭据仅可用于检查、创建或发布，不能重复指定。")
         opts.update(read_ticket(args.ticket_file))
     print(json.dumps(bt.redact(call(panel, opts)), ensure_ascii=False, indent=2))

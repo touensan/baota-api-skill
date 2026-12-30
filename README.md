@@ -1,12 +1,12 @@
 # 宝塔 API Skill
 
-用 **Codex 或 Claude Code** 操作自己的宝塔面板。可以只检查面板，也能全自动安装 [Rust 站点管理器](https://github.com/touensan/baiyun-bt-rustsite) 或直接搭好 [RustIDC](https://github.com/touensan/RustIDC) 网站。网站包已内置，管理器、数据库、管理员、开机启动和 HTTPS 可以一次完成。
+用 **Codex 或 Claude Code** 操作自己的宝塔面板。可以只检查面板，也能全自动安装 [Rust 站点管理器](https://github.com/touensan/baiyun-bt-rustsite) 或直接搭好 [RustIDC](https://github.com/touensan/RustIDC) 网站。管理器只安装一次。每个应用独立下载，支持无域名服务和需要数据库、HTTPS 的网站。
 
 ## 先看需要什么环境
 
 **执行助手的电脑**需要能访问 GitHub 和目标面板，使用 Python 3.10+，只用标准库。推荐使用本地 Codex CLI、Codex 桌面端或 Claude Code，执行机的公网出口要能固定到一个可信 IP。
 
-**目标服务器**需要宝塔 Linux 面板 **13.x** 主账号，可访问的 HTTPS 面板根地址、端口和有效证书。只查询面板或安装管理器无需 MySQL。管理器面向 Linux x86_64 和 systemd，建站需要 Nginx（验证版本 1.24.0）。运行预编译程序不用安装 Rust。
+**目标服务器**需要宝塔 Linux 面板 **13.x** 主账号，可访问的 HTTPS 面板根地址、端口和有效证书。只查询面板或安装管理器无需 MySQL。管理器面向 Linux x86_64 和 systemd，建站需要 Nginx（验证版本 1.24.0）。只运行内部服务时可省去域名和 Nginx。运行预编译程序不用安装 Rust。
 
 **直接搭建 RustIDC** 另需一个已解析、未建站的域名，网站放行 80/443。本机 MySQL 用 3306、InnoDB，推荐 8.4，兼容 8.0 和 5.7.43 起的 5.7。程序自动建立 utf8mb4 数据库。网站和数据库所在磁盘各建议留 21 GiB 以上可用空间，并保留超过 10% 的空间和 inode。发布包使用 Rust 1.98.1、Node.js 22.23.3 构建，站长不用安装这些工具。
 
@@ -18,15 +18,17 @@
 
 ```text
 请从 https://github.com/touensan/baota-api-skill
-下载 v1.0.0，检查源码，按当前客户端安装一次。
+下载 v2.0.0，检查源码，按当前客户端安装一次。
 Codex 用 python3 install.py codex
 Claude Code 用 python3 install.py claude
-不要覆盖已有 Skill。进入 baota-panel 目录读 SKILL.md，
+已有同名 Skill 就保留它。进入本次下载的 baota-panel 目录读 SKILL.md，
 运行 python3 bt_api.py public-ip，告诉我白名单该填的 IP。
 只装本地 Skill，等我配置好宝塔再连。
 ```
 
-助手会从本次运行脚本的设备向 [ipify](https://www.ipify.org/) 查询公网 IPv4，查询时不发送密钥或面板地址。记下结果，下一步要用。若没有固定的可信出口，建议走[不开 API 的单包安装](https://github.com/touensan/RustIDC/blob/main/docs/baota.md#手动安装)。
+如果同名 Skill 已存在，后续操作请助手直接使用这次下载的 `v2.0.0` 里的 `baota-panel` 目录。原有 Skill 和私有配置都可以保留。
+
+助手会从本次运行脚本的设备向 [ipify](https://www.ipify.org/) 查询公网 IPv4，查询时不发送密钥或面板地址。记下结果，下一步要用。若没有固定的可信出口，建议走[不开 API 的手动安装](https://github.com/touensan/RustIDC/blob/main/docs/baota.md#手动安装)。
 
 ## 在宝塔里授权
 
@@ -67,7 +69,7 @@ python3 ~/.claude/skills/baota-panel/bt_api.py connect https://panel.example.com
 
 ```text
 我授权在 https://panel.example.com:8888 通过宝塔 API
-全自动安装 Rust 站点管理器 2.7.0。用 baota-panel 的
+全自动安装 Rust 站点管理器 3.0.0。用 baota-panel 的
 deploy.py manager，先检查面板，再加 --apply 安装。
 密钥用安全输入或私有文件，聊天里不要显示密钥。
 如果已安装就告诉我版本，不覆盖旧插件。
@@ -85,7 +87,8 @@ deploy.py manager，先检查面板，再加 --apply 安装。
 我有权使用该域名，同意新建独立数据库、启动服务、
 申请 Let's Encrypt 免费证书并强制 HTTPS。
 密钥用安全输入或私有文件，不发到聊天中。
-先检查面板，使用 baota-panel 的 deploy.py。
+用本次下载的 baota-panel/deploy.py 先检查面板。
+已有兼容管理器就直接复用，独立下载并校验最新 RustIDC 快捷包。
 碰到已有站点或需要升级旧插件就停下，保留原数据。
 完成后验证首页、后台入口和健康检查。
 告诉我后台网址和密码文件位置，不要显示密码。
@@ -95,13 +98,34 @@ deploy.py manager，先检查面板，再加 --apply 安装。
 
 ![后台入口示例，使用安装时的邮箱和密码登录](docs/images/plugin-done.png)
 
+### 安装无域名应用
+
+以 [Pulse](https://github.com/touensan/baiyun-bt-rustsite/tree/main/examples/pulse) 为例。它只在本机提供健康检查，无需 MySQL、Nginx 或域名。
+
+```text
+我授权在 https://panel.example.com:8888 上用宝塔 API
+安装一个本机 Rust 服务，项目名 pulse。已有管理器就复用，
+没有才安装。不要升级或降级已有管理器，不建站、不建库。
+从 https://github.com/touensan/baiyun-bt-rustsite/releases/tag/pulse-v1.0.0
+下载 pulse-linux-x86_64.zip 和 SHA256SUMS，核对文件摘要。
+用本次下载的 baota-panel/deploy.py app 先检查，再用
+--project pulse、--app-zip、--app-sha256 和 --apply 安装。
+完成后告诉我运行状态和本机端口。不要在聊天中显示密钥。
+```
+
+其他项目可在[应用市场](https://github.com/touensan/baiyun-bt-rustsite/blob/main/APPS.md)找到发布入口。替换上面的项目、地址和文件名，按开发者要求提供授权和参数。使用专为站点管理器制作的独立应用 ZIP。
+
+![应用市场提供开源项目、下载和导入入口](docs/images/app-market.png)
+
+## 安装后收回临时权限
+
 安装后移除本次临时加入的 IP。若只为这一次安装开启 API，且没有其他服务依赖它，可以关回去。请把接口密钥当作面板管理权限保管。[宝塔官方 API 说明](https://docs.bt.cn/user-guide/config/common/panel-api)
 
 ## 出现问题怎么办
 
 - **IP 校验失败**时核对宝塔实际看到的 IP。更换网络或开启代理后，出口可能变化。确认 IP 属于自己后再修改白名单。
 - **证书不受信任或收到登录页**时，核对面板域名、端口、面板 SSL、授权 IP 和两台机器的时间。不要关闭证书校验。
-- **已有管理器或网站**时，工具会复用相同版本，其他版本默认保留。2.6.0 升级前先备份并明确授权。若宝塔正在导入其他插件或临时目录有文件，请先核对状态。
+- **已有管理器或网站**时，工具会复用支持规范 1 的 3.0.0 或兼容新版，拒绝覆盖同名项目。旧版请先备份配置、网站和数据库，保留旧包。只有明确授权后才能单独升级 2.6.0 或 2.7.0。若宝塔正在导入其他插件或临时目录有文件，请先核对状态。
 - **网站已创建但 HTTPS 失败**时检查域名的 A / AAAA 记录与 80、443 端口。请告诉助手「只为我的域名重试 HTTPS，不重建网站、数据库，不替换现有证书」。
 - **请求超时**时先去插件和网站列表查看结果。程序不会自动删除数据库或重复提交。
 
@@ -125,7 +149,7 @@ python3 deploy.py rustidc --domain idc.example.com --email admin@example.com
 python3 rustsite.py --overview
 ```
 
-工具按固定 SHA-256 核对 [管理器 2.7.0 发布包](https://github.com/touensan/baiyun-bt-rustsite/releases/tag/v2.7.0)。离线用 `--zip` 指定同一文件。更多操作见 [Skill](baota-panel/SKILL.md) 和 [Rust 管理接口](baota-panel/references/rustsite.md)。
+工具按固定 SHA-256 核对 [管理器 3.0.0 发布包](https://github.com/touensan/baiyun-bt-rustsite/releases/tag/v3.0.0)。离线用 `--zip` 指定同一插件。RustIDC 从其[最新发布](https://github.com/touensan/RustIDC/releases/latest)选择与版本对应的独立快捷包并校验摘要，缺包时停止。离线可指定 `--app-zip` 和 `--app-sha256`。其他应用、源码授权和单独升级管理器的参数见 [Skill](baota-panel/SKILL.md) 和 [Rust 管理接口](baota-panel/references/rustsite.md)。
 
 本仓库为自用 Skill 的公开版，已移除服务器配置、内部取密逻辑与客户资料。宝塔导航图是操作示意，插件图使用示例数据。已验证宝塔 13.0.0 只读签名调用、隔离导入流程、真实 RustIDC 与 MySQL、Nginx 和临时 HTTPS。导入接口与证书签发方在隔离测试中模拟，未在公网执行实装签证。
 
