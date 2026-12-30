@@ -171,3 +171,12 @@ python3 rustsite.py --overview
 本仓库为自用 Skill 的公开版，已移除服务器配置、内部取密逻辑与客户资料。宝塔导航图是操作示意，插件图使用示例数据。已验证宝塔 13.0.0 只读签名调用、隔离导入流程、真实 RustIDC 与 MySQL、Nginx 和临时 HTTPS。导入接口与证书签发方在隔离测试中模拟，未在公网执行实装签证。
 
 [MIT 许可](LICENSE) · 社区项目，与宝塔官方无隶属关系。
+
+问题反馈：[wsygxb@qq.com](mailto:wsygxb@qq.com)
+
+<details>
+<summary>微信</summary>
+
+<img src="docs/contact/wechat-feedback.jpg" width="240" alt="微信二维码">
+
+</details>
