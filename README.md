@@ -1,7 +1,5 @@
 # 宝塔 API Skill
 
-**[夸克网盘离线下载](https://pan.quark.cn/s/34c37a280866)**　下载源码 ZIP 后解压，保留完整目录结构。 文件夹内附版本和 SHA-256 校验值。
-
 用 **Codex 或 Claude Code** 操作自己的宝塔面板。可以只检查面板，也能全自动安装 [Rust 站点管理器](https://github.com/touensan/baiyun-bt-rustsite) 或直接搭好 [RustIDC](https://github.com/touensan/RustIDC) 网站。管理器只安装一次。每个应用独立下载，支持无域名服务和需要数据库、HTTPS 的网站。
 
 ## 先准备一台服务器
@@ -155,6 +153,8 @@ deploy.py manager，先检查面板，再加 --apply 安装。
 - **请求超时**时先去插件和网站列表查看结果。程序不会自动删除数据库或重复提交。
 
 ## 手动安装和常用命令
+
+[从 GitHub Releases 下载 Skill 源码 ZIP](https://github.com/touensan/baota-api-skill/releases/latest)，解压后进入项目目录。如果在中国大陆访问 GitHub 时下载缓慢或连接不稳定，可改用[夸克网盘备用下载](https://pan.quark.cn/s/34c37a280866)。
 
 从本仓库根目录运行 `python3 install.py codex` 或 `python3 install.py claude`，同时安装用 `python3 install.py both`。只复制公开清单里的 Skill 文件，不修改已有同名 Skill。新会话中可用 `$baota-panel` 或 `/baota-panel`。参考 [Codex Skills](https://developers.openai.com/codex/skills/) 和 [Claude Code Skills](https://code.claude.com/docs/en/skills)。
 
