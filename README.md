@@ -2,6 +2,18 @@
 
 用 **Codex 或 Claude Code** 操作自己的宝塔面板。可以只检查面板，也能全自动安装 [Rust 站点管理器](https://github.com/touensan/baiyun-bt-rustsite) 或直接搭好 [RustIDC](https://github.com/touensan/RustIDC) 网站。管理器只安装一次。每个应用独立下载，支持无域名服务和需要数据库、HTTPS 的网站。
 
+## 先准备一台服务器
+
+已经有宝塔面板就[直接检查环境](#先看需要什么环境)。只想把 Skill 装到自己的电脑上，可以先[复制安装提示词](#把下面这段提示词发给助手)。
+
+**从零建站，我们首推 [雨云云服务器](https://www.rainyun.com/awa_?s=btapi)。** 能选预装宝塔时，开机后就可以进面板开启 API。注册时填邀请码 **`awa`**。
+
+[![注册雨云，邀请码 awa](docs/images/rainyun-offer.png)](https://www.rainyun.com/awa_?s=btapi)
+
+在雨云「云产品 → 云服务器（RCS）」里选 Linux x86_64。搭小型网站可从 **2 核、4 GB 内存、60 GB SSD** 起步，选[普通独立公网 IPv4](https://www.rainyun.com/docs/products/rcs/manual/ip)。预装宝塔后等服务器显示「运行中」，点「管理面板」。[雨云官方图解](https://www.rainyun.com/docs/products/rcs/buy/start) · [新机器没有预装宝塔时怎么装](https://docs.bt.cn/getting-started/quick-installation-of-bt-panel)
+
+注册未满 3 个月并绑定微信的用户可按[雨云活动规则](https://www.rainyun.com/docs/platform/reward/agent)领取新人首月五折券。适用产品和实际折扣以结算页为准。上方为推广链接，我们可能获得返佣。
+
 ## 先看需要什么环境
 
 **执行助手的电脑**需要能访问 GitHub 和目标面板，使用 Python 3.10+，只用标准库。推荐使用本地 Codex CLI、Codex 桌面端或 Claude Code，执行机的公网出口要能固定到一个可信 IP。
@@ -13,6 +25,8 @@
 已用 RustIDC v0.1.0 在 **MySQL 5.7.43、8.0.46、8.4.13** 的独立空库验证建表、创建管理员和去掉初始密码配置后重启。其他小版本没有逐一验证。一键安装不支持 MySQL 5.6、5.7.42 及更早版本、9.x、MariaDB、PostgreSQL、SQLite 或远程数据库。已有博客无需改库或换版本，环境不兼容时另选服务器。
 
 ![软件商店环境示意](docs/images/guide-environment.png)
+
+**先分清两个 IP。** 域名解析填网站服务器的公网 IP。宝塔 API 白名单填运行 Codex 或 Claude Code 那台设备的出口 IP，下一步助手会帮你查。
 
 ## 把下面这段提示词发给助手
 
@@ -117,6 +131,15 @@ deploy.py manager，先检查面板，再加 --apply 安装。
 
 ![应用市场提供开源项目、下载和导入入口](docs/images/app-market.png)
 
+<details>
+<summary>开发者拿到 Cargo 源码时怎么选</summary>
+
+可以在自己的电脑或有余量的服务器里编译，做成匹配 Linux 服务器架构的独立 ZIP。将 ZIP 和 SHA-256 交给助手，走上面的成品安装流程。无需让面板连接自己的电脑。
+
+让管理器代为编译时，先[核对可用内存、负载、磁盘与任务上限](https://github.com/touensan/baiyun-bt-rustsite/blob/main/BUILD.md#管理器自动编译的资源检查)，并配置 SSH 编译环境。它可以设在宝塔所在的服务器或另一台可信机器。确认源码、目标机器和文件清单后，再明确授权助手使用 `--allow-build`。普通成品包无需这个参数。
+
+</details>
+
 ## 安装后收回临时权限
 
 安装后移除本次临时加入的 IP。若只为这一次安装开启 API，且没有其他服务依赖它，可以关回去。请把接口密钥当作面板管理权限保管。[宝塔官方 API 说明](https://docs.bt.cn/user-guide/config/common/panel-api)
@@ -128,12 +151,6 @@ deploy.py manager，先检查面板，再加 --apply 安装。
 - **已有管理器或网站**时，工具会复用支持规范 1 的 3.0.0 或兼容新版，拒绝覆盖同名项目。旧版请先备份配置、网站和数据库，保留旧包。只有明确授权后才能单独升级 2.6.0 或 2.7.0。若宝塔正在导入其他插件或临时目录有文件，请先核对状态。
 - **网站已创建但 HTTPS 失败**时检查域名的 A / AAAA 记录与 80、443 端口。请告诉助手「只为我的域名重试 HTTPS，不重建网站、数据库，不替换现有证书」。
 - **请求超时**时先去插件和网站列表查看结果。程序不会自动删除数据库或重复提交。
-
-## 雨云服务器优惠 · 推广
-
-[![雨云新人优惠，邀请码 awa](docs/images/rainyun-offer.png)](https://www.rainyun.com/awa_?s=btapi)
-
-[前往雨云注册](https://www.rainyun.com/awa_?s=btapi)，邀请码 **`awa`**。优惠以活动页和结算页为准。使用 Skill 不需要购买服务器。
 
 ## 手动安装和常用命令
 

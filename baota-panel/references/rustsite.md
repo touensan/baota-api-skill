@@ -15,7 +15,7 @@ echo '{"op":"probe","domain":"order-api","kind":"project"}' | "${rustsite_api[@]
 
 `rustsite.py` 从标准输入接收 JSON，`options` 自动作为文件提交。写入、上传和检查应用包前先核对授权，附加 `--apply`。上传可用 `--apply --upload /path/to/app.zip --ticket-file /private/ticket.json`。在 `appInspect`、`appInstall`、`appUpdate` 或普通操作 `inspect`、`create` 中使用同一个 `--ticket-file` 补齐上传凭据。用完清理这份临时文件。
 
-1. 先 `appInspect` 核对应用 ID、发行版本、最低管理器版本、用途、指纹与输入项。普通成品 ZIP 要核对发布者 SHA-256。源码需先审查文件，单独授权发送至隔离构建机。
+1. 先 `appInspect` 核对应用 ID、发行版本、最低管理器版本、用途、指纹与输入项。普通成品 ZIP 要核对发布者 SHA-256。自行编译的程序按成品包导入。管理器自动编译时，先审查源文件和编译目标，单独授权传输与编译。目标可以是同机或其他可信 Linux 环境，[查看配置和资源要求](https://github.com/touensan/baiyun-bt-rustsite/blob/main/BUILD.md#配置同机或远程编译)。
 2. `appInstall` 复用凭据，带上 `fingerprint`、`consent=true`、`kind` 和 `domain`。内部项目用 `project` 与项目名。网站用 `website` 与空闲域名。只传清单要求的 `inputs` 和 `database`。敏感内容只从私有文件输入。源码构建按 `buildStatus` 检查结果。
 3. 网站在证书授权后调用 `appHttps`，附加 `domain`、`confirm` 等于域名、`revision` 与 `consent=true`。只需重试 HTTPS 时使用 `deploy.py https`，不要重建站点。用 `probe` 核对状态。
 4. 更新先确认有备份和授权，用 `appUpdate` 指定同一应用更高版本、最新 `revision`、原项目、来源和指纹。不传初始化表单或数据库。更新失败先核实现场，代码回退不恢复数据库。

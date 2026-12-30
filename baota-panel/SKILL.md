@@ -21,7 +21,7 @@ description: 通过宝塔 Linux 面板签名 API 检查系统、站点、授权 
 - **只装管理器**时用 `python3 deploy.py manager --apply`。
 - **全自动安装 RustIDC 新站**时确认用户有域名使用权且授权申请免费证书，用 `python3 deploy.py rustidc --domain idc.example.com --email admin@example.com --apply --accept-https`。缺少管理器时需已获授权安装管理器。分别校验管理器及最新发布的独立网站包，不回退旧版。默认随机生成密码，告诉用户在执行机上私下查看输出指明的文件，也可由用户安全设置 `RUSTIDC_ADMIN_PASSWORD_FILE`。
 - **其他快捷安装应用**先确认用户指定的项目、可信来源、发布者提供的 SHA-256、系统需求和授权。仅本机运行如 `python3 deploy.py app --project pulse --app-zip /path/to/pulse-linux-x86_64.zip --app-sha256 <摘要> --apply`。网站将 `--project pulse` 换为 `--domain app.example.com --accept-https`。无管理器时此操作会安装管理器，需要授权覆盖此步骤。
-- 应用要求的表单用 `--inputs-file` 指定仅本人可读的 JSON 对象，键对应清单里的 env，禁止输出密码。需要自动建库时获得授权后附加 `--create-database`。仅在审查源码和传输清单、已有隔离构建机且用户授权后加 `--allow-build`。应用包禁止混入管理器。不要运行来自应用的安装指令或执行未知脚本。
+- 应用要求的表单用 `--inputs-file` 指定仅本人可读的 JSON 对象，键对应清单里的 env，禁止输出密码。需要自动建库时获得授权后附加 `--create-database`。用户有源码时，可在自己的电脑或服务器编译后上传成品 ZIP，无需额外购买机器。若由管理器自动编译，先[检查资源与任务限制](https://github.com/touensan/baiyun-bt-rustsite/blob/main/BUILD.md#管理器自动编译的资源检查)，确认已配置同机或远程 SSH 编译环境、审查源码与传输清单并获得用户授权后，才加 `--allow-build`。应用包禁止混入管理器。不要运行来自应用的安装指令或执行未知脚本。
 - **仅恢复证书**用 `python3 deploy.py https --domain idc.example.com --apply --accept-https`。网站已创建但证书未生效时先核对解析、端口和实际证书状态。不要循环申请、重建数据库或替换现有证书。
 
 只在需要安装时获取管理器 3.0.0，固定 SHA-256。已有兼容版本直接复用。低于要求、版本未知或不支持规范 1 就停止。仅在单独授权升级且已有备份时，针对管理器 2.6.0 或 2.7.0 执行 `python3 deploy.py manager --upgrade-manager --apply`。禁止在安装应用时升级或降级管理器。
