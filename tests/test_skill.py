@@ -85,16 +85,16 @@ class TestSkill(unittest.TestCase):
         for version in (None, "2.6.0", "2.9.0"):
             with self.assertRaises(bt.Error):
                 deploy.install_plugin(self.panel, version, self.file, False)
-        deploy.install_plugin(self.panel, deploy.VERSION, self.file, False)
+        deploy.install_plugin(self.panel, deploy.MIN_MANAGER_VERSION, self.file, False)
         self.panel.call.assert_not_called()
 
     def test_staging_conflict_and_unsafe_response(self):
-        with patch.object(deploy, "package", return_value=b"fixture"):
+        with patch.object(deploy, "package", return_value=(deploy.MIN_MANAGER_VERSION, b"fixture")):
             self.panel.call.side_effect = [[dict(filename="temp")],
                 dict(PATH=deploy.PANEL + "/temp", DIR=["another-plugin"], FILES=[])]
             with self.assertRaises(bt.Error):
                 deploy.install_plugin(self.panel, None, self.file, False)
-            self.panel.call.side_effect = [[], dict(name="rustsite", versions=deploy.VERSION,
+            self.panel.call.side_effect = [[], dict(name="rustsite", versions=deploy.MIN_MANAGER_VERSION,
                                                    tmp_path="/tmp/other", old_version="0")]
             with self.assertRaises(bt.Error):
                 deploy.install_plugin(self.panel, None, self.file, False)
@@ -110,22 +110,22 @@ class TestSkill(unittest.TestCase):
         with self.assertRaises(bt.Error):
             deploy.deploy(self.panel, self.opts)
         self.opts.accept_https = True
-        with patch.object(deploy, "plugin_version", return_value=deploy.VERSION), patch.object(
-            rustsite, "call", return_value=dict(managerVersion=deploy.VERSION, appSchemas=[1], sites=[dict(domain=self.opts.domain)])) as run:
+        with patch.object(deploy, "plugin_version", return_value=deploy.MIN_MANAGER_VERSION), patch.object(
+            rustsite, "call", return_value=dict(managerVersion=deploy.MIN_MANAGER_VERSION, appSchemas=[1], sites=[dict(domain=self.opts.domain)])) as run:
             with self.assertRaises(bt.Error):
                 deploy.deploy(self.panel, self.opts)
             self.assertEqual(run.call_count, 1)
 
     def test_import_install_and_tls_retry(self):
-        self.panel.call.side_effect = [[], [], dict(name="rustsite", versions=deploy.VERSION,
+        self.panel.call.side_effect = [[], [], dict(name="rustsite", versions=deploy.MIN_MANAGER_VERSION,
             tmp_path=deploy.PANEL+"/temp/rustsite", old_version="0"), [], dict(status=True),
-            [dict(filename="rustsite")], dict(data=json.dumps(dict(name="rustsite", versions=deploy.VERSION)))]
+            [dict(filename="rustsite")], dict(data=json.dumps(dict(name="rustsite", versions=deploy.MIN_MANAGER_VERSION)))]
         app = dict(id="rustidc", schema=1, access="website", mysql=True,
                    fields=[dict(env=k, firstBoot=True) for k in ("RUSTIDC_ADMIN_EMAIL", "RUSTIDC_ADMIN_PASSWORD")])
         site = dict(domain=self.opts.domain, revision="rev", kind="website", app=app, version="0.1.0")
-        view = dict(managerVersion=deploy.VERSION, appSchemas=[1], sites=[])
+        view = dict(managerVersion=deploy.MIN_MANAGER_VERSION, appSchemas=[1], sites=[])
         preview = dict(app=app, cargo=False, version="0.1.0", mysql="8.4.13", fingerprint=self.opts.app_sha256)
-        with patch.object(deploy, "package", return_value=b"manager"), \
+        with patch.object(deploy, "package", return_value=(deploy.MIN_MANAGER_VERSION, b"manager")), \
              patch.object(deploy, "password_for", return_value="hidden-fixture"), patch.object(
              rustsite, "upload", return_value={"ticket":"t", "size":7}), patch.object(
              rustsite, "call", side_effect=[view, preview, site, bt.Error("pending")]) as run:
@@ -135,16 +135,46 @@ class TestSkill(unittest.TestCase):
                              ["overview", "appInspect", "appInstall", "appHttps"])
         self.opts.target = "https"
         view["sites"] = [site]
-        with patch.object(deploy, "plugin_version", return_value=deploy.VERSION), \
+        with patch.object(deploy, "plugin_version", return_value=deploy.MIN_MANAGER_VERSION), \
              patch.object(deploy, "public_check") as check, patch.object(rustsite, "call",
              side_effect=[view, dict(https=True, domain=self.opts.domain), dict(healthy=True)]) as run:
             deploy.deploy(self.panel, self.opts)
             self.assertEqual([x.args[1]["op"] for x in run.call_args_list], ["overview", "appHttps", "probe"])
             check.assert_called_once_with(self.opts.domain, "0.1.0")
 
+    def test_latest_manager(self):
+        digest = hashlib.sha256(b"manager").hexdigest()
+        asset = dict(name="rustsite.zip", digest="sha256:" + digest)
+        release = dict(tag_name="v3.10.1", draft=False, prerelease=False, assets=[asset])
+        with patch.object(deploy.http.client, "HTTPSConnection") as conn, patch.object(
+                deploy, "download", return_value=b"manager") as download:
+            response = conn.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = json.dumps(release).encode()
+            self.assertEqual(deploy.package(None), ("3.10.1", b"manager"))
+            self.assertIn("/v3.10.1/rustsite.zip", download.call_args.args[0])
+            self.assertEqual(deploy.install_plugin(self.panel, "4.0.0", None, True), "4.0.0")
+            download.assert_called_once()
+            download.return_value = b"wrong"
+            with self.assertRaises(bt.Error):
+                deploy.install_plugin(self.panel, "3.0.0", None, True)
+            for bad in [dict(prerelease=True), dict(draft=True), dict(tag_name="pulse-v1.0.0"),
+                        dict(assets=[]), dict(assets=[asset, asset]), dict(assets=[dict(asset, digest=None)])]:
+                response.read.return_value = json.dumps(dict(release, **bad)).encode()
+                with self.assertRaises(bt.Error):
+                    deploy.latest_manager()
+            self.panel.call.assert_not_called()
+
+    def test_explicit_upgrade(self):
+        self.panel.call.side_effect = [[], dict(name="rustsite", versions="3.0.1",
+            tmp_path=deploy.PANEL+"/temp/rustsite", old_version="3.0.0"), dict(status=True)]
+        with patch.object(deploy, "package", return_value=("3.0.1", b"manager")), patch.object(
+                deploy, "plugin_version", side_effect=["3.0.0", "3.0.1"]):
+            self.assertEqual(deploy.install_plugin(self.panel, "3.0.0", None, True), "3.0.1")
+
     def test_manager_version_is_independent(self):
         for version in ("3.0.0", "3.10.0", "4.0.0"):
-            deploy.install_plugin(self.panel, version, self.file, True)
+            deploy.install_plugin(self.panel, version, self.file, False)
         with patch.object(deploy, "plugin_version", return_value="2.7.0"):
             for self.opts.upgrade_manager in (False, True):
                 with self.assertRaises(bt.Error):

@@ -14,9 +14,13 @@ from urllib.parse import urljoin, urlsplit
 import bt_api as bt
 import rustsite
 
-VERSION = "3.0.0"
-RELEASE = f"https://github.com/touensan/baiyun-bt-rustsite/releases/download/v{VERSION}/rustsite.zip"
-SHA256 = "116ceb6e9e12cfd93fbe15cf1136b4e2a2c6dae16483d0d6be93836d003acfe6"
+MIN_MANAGER_VERSION = "3.0.0"
+MANAGER_REPO = "touensan/baiyun-bt-rustsite"
+
+OFFLINE_MANAGERS = {
+    "116ceb6e9e12cfd93fbe15cf1136b4e2a2c6dae16483d0d6be93836d003acfe6": MIN_MANAGER_VERSION,
+    "a87917ed0c1e201857b8b5fb358e3da1d894f1610b8b2454381076576a3d0c03": "3.0.1",
+}
 OFFLINE_SITE = "357ca035009cfc11ebec3af21e12fac97ccef372f2eaa9ea75a9e9ccfe5a21ef"
 PANEL = "/www/server/panel"
 LIMIT = 16 * 1024**2
@@ -53,14 +57,39 @@ def download(url, limit):
     return data
 
 
-def package(file=None):
+def latest_manager():
+    conn = http.client.HTTPSConnection("api.github.com", timeout=25)
+    try:
+        conn.request("GET", f"/repos/{MANAGER_REPO}/releases/latest",
+                     headers={"User-Agent": "baota-panel-skill"})
+        response = conn.getresponse()
+        bt.require(response.status == 200, "无法获取管理器最新正式版，未安装。")
+        release = json.loads(response.read(1024**2))
+    finally:
+        conn.close()
+    tag = release.get("tag_name")
+    bt.require(release.get("draft") is False and release.get("prerelease") is False
+               and isinstance(tag, str) and tag.startswith("v")
+               and version_key(tag[1:]) >= version_key(MIN_MANAGER_VERSION), "无法确认管理器正式版。")
+    items = [a for a in release.get("assets", []) if a.get("name") == "rustsite.zip"]
+    bt.require(len(items) == 1 and re.fullmatch("sha256:[a-f0-9]{64}", items[0].get("digest") or ""),
+               "管理器正式版缺少唯一安装包或摘要，未安装。")
+    return tag[1:], items[0]["digest"][7:]
+
+
+def package(file, installed=None):
     if file:
         bt.require(file.is_file() and not file.is_symlink() and file.stat().st_size <= LIMIT, "请选择官方插件 ZIP。")
         data = file.read_bytes()
-    else:
-        data = download(RELEASE, LIMIT)
-    bt.require(hashlib.sha256(data).hexdigest() == SHA256, "安装包 SHA-256 不匹配，未上传。")
-    return data
+        target = OFFLINE_MANAGERS.get(hashlib.sha256(data).hexdigest())
+        bt.require(target, "离线插件不在已验证版本中，未上传。")
+        return target, data
+    target, checksum = latest_manager()
+    if installed and version_key(installed) >= version_key(target):
+        return installed, None
+    data = download(f"https://github.com/{MANAGER_REPO}/releases/download/v{target}/rustsite.zip", LIMIT)
+    bt.require(hashlib.sha256(data).hexdigest() == checksum, "安装包 SHA-256 不匹配，未上传。")
+    return target, data
 
 
 def exists(panel, parent, filename):
@@ -81,11 +110,16 @@ def plugin_version(panel):
 
 
 def install_plugin(panel, installed, file, upgrade):
-    if installed and version_key(installed) >= version_key(VERSION):
-        return
-    bt.require(not installed or (installed in ("2.6.0", "2.7.0") and upgrade),
-               "保留已安装的插件。仅在备份并明确授权后单独运行 manager --upgrade-manager。")
-    data = package(file)
+    if installed:
+        compatible = version_key(installed) >= version_key(MIN_MANAGER_VERSION)
+        if compatible and not upgrade:
+            return installed
+        bt.require(upgrade and (compatible or installed in ("2.6.0", "2.7.0")),
+                   "保留已安装的插件。仅在备份并明确授权后单独运行 manager --upgrade-manager。")
+    target, data = package(file, installed)
+    if installed and version_key(installed) >= version_key(target):
+        return installed
+    print("准备安装管理器", target)
     # BT uses a single shared staging area and clears it on every plugin import.
     if exists(panel, PANEL, "temp"):
         tmp = panel.call("/files?action=GetDir", {"path": PANEL + "/temp", "p": 1})
@@ -94,11 +128,12 @@ def install_plugin(panel, installed, file, upgrade):
     meta = panel.call("/plugin?action=update_zip", {"name": "rustsite"},
                       files={"plugin_zip": ("rustsite.zip", data, "application/zip")}, timeout=120)
     stage = PANEL + "/temp/rustsite"
-    bt.require(meta.get("name") == "rustsite" and meta.get("versions") == VERSION and meta.get("tmp_path") == stage
+    bt.require(meta.get("name") == "rustsite" and meta.get("versions") == target and meta.get("tmp_path") == stage
                and str(meta.get("old_version")) == (installed or "0"), "插件名称、路径或版本变化，未确认导入。")
     bt.require(plugin_version(panel) == installed, "插件状态已变更，请重查。")
     reply = panel.call("/plugin?action=input_zip", {"tmp_path": stage, "plugin_name": "rustsite"}, timeout=120)
-    bt.require(reply.get("status") is True and plugin_version(panel) == VERSION, "导入未确认，请在软件商店核对版本。")
+    bt.require(reply.get("status") is True and plugin_version(panel) == target, "导入未确认，请在软件商店核对版本。")
+    return target
 
 
 def validate_site(domain, email):
@@ -170,7 +205,7 @@ def application_package(args):
                    "当前发布缺少独立快捷安装包或摘要，未退回旧版本。")
         checksum = items[0]["digest"][7:]
         data = download(f"https://github.com/touensan/RustIDC/releases/download/{tag}/{filename}", 256 * 1024**2)
-    bt.require(checksum != SHA256 and hashlib.sha256(data).hexdigest() == checksum,
+    bt.require(checksum not in OFFLINE_MANAGERS and hashlib.sha256(data).hexdigest() == checksum,
                "应用包类型或 SHA-256 不匹配，请重新下载独立应用包。")
     return data
 
@@ -242,15 +277,13 @@ def deploy(panel, args):
     if site and web:
         bt.require(args.accept_https, "签发证书需要域名授权和 --accept-https。")
     if args.target == "https":
-        bt.require(version and version_key(version) >= version_key(VERSION), "请先检查管理器。重试证书不会修改插件。")
+        bt.require(version and version_key(version) >= version_key(MIN_MANAGER_VERSION), "请先检查管理器。重试证书不会修改插件。")
     installing = args.target in ("rustidc", "app")
     if version and site:
-        bt.require(version_key(version) >= version_key(VERSION), "现有管理器过旧。请备份后单独升级，未覆盖现有插件。")
+        bt.require(version_key(version) >= version_key(MIN_MANAGER_VERSION), "现有管理器过旧。请备份后单独升级，未覆盖现有插件。")
     # Verify a requested package before changing a fresh panel. Don't replace a present manager.
     data = application_package(args) if installing and not version else None
-    if args.target != "https":
-        install_plugin(panel, version, args.zip, args.upgrade_manager)
-    active = VERSION if not version or version_key(version) < version_key(VERSION) else version
+    active = version if args.target == "https" else install_plugin(panel, version, args.zip, args.upgrade_manager)
     overview = rustsite.call(panel, {"op": "overview"})
     bt.require(overview.get("managerVersion") == active, "管理器版本尚未确认，请刷新面板并检查。")
     print("管理器", active, "已就绪。")
